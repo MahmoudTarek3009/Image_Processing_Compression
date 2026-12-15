@@ -72,6 +72,8 @@ def calculate_psnr(original, reconstructed):
 def compress_learned(model, img):
     """Compress and decompress an image using CompressAI."""
 
+    device = next(model.parameters()).device
+
     x = torch.from_numpy(img.copy()).permute(2, 0, 1).float() / 255
     x = x.unsqueeze(0)
 
@@ -84,6 +86,9 @@ def compress_learned(model, img):
         mode="replicate",
     )
 
+    # Keep input and model on the same device.
+    x = x.to(device)
+
     with torch.no_grad():
         encoded = model.compress(x)
 
@@ -92,8 +97,10 @@ def compress_learned(model, img):
             encoded["shape"],
         )
 
+    # Move reconstruction to CPU before NumPy conversion.
     x_hat = decoded_output["x_hat"]
     x_hat = x_hat.clamp(0, 1)[:, :, :height, :width]
+    x_hat = x_hat.cpu()
 
     decoded = (
         x_hat[0]

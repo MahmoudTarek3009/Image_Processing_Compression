@@ -1,0 +1,15 @@
+{
+    "image": "kodim05",
+    "attack": "FGSM",
+    "epsilon": 0.01568627450980392,
+    "epsilon_pixel_units": 4.0,
+    "model": "bmshj2018_hyperprior",
+    "quality": 3,
+    "seed": 444,
+    "device": "mps",
+    "surrogate_reconstruction_mse": 0.0011637697461992502,
+    "gradient_max_abs": 3.8554392745027144e-07,
+    "gradient_mean_abs": 3.058381636833474e-08,
+    "max_perturbation_normalized": 0.015685290098190308,
+    "max_saved_pixel_difference": 4
+}

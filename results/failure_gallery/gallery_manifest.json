@@ -1,0 +1,82 @@
+[
+  {
+    "case": "gaussian_noise",
+    "kind": "corruption",
+    "image": "kodim23",
+    "corruption": "gaussian_noise",
+    "severity": 5,
+    "epsilon": null,
+    "attack": null,
+    "measured_learned_degradation_db": 25.259699999999995,
+    "target_bpp": 0.5,
+    "settings": {
+      "learned": 7,
+      "jpeg": 40,
+      "jpeg2000": 48
+    }
+  },
+  {
+    "case": "defocus_blur",
+    "kind": "corruption",
+    "image": "kodim09",
+    "corruption": "defocus_blur",
+    "severity": 5,
+    "epsilon": null,
+    "attack": null,
+    "measured_learned_degradation_db": 15.2718,
+    "target_bpp": 0.5,
+    "settings": {
+      "learned": 6,
+      "jpeg": 30,
+      "jpeg2000": 48
+    }
+  },
+  {
+    "case": "elastic_transform",
+    "kind": "corruption",
+    "image": "kodim09",
+    "corruption": "elastic_transform",
+    "severity": 5,
+    "epsilon": null,
+    "attack": null,
+    "measured_learned_degradation_db": 16.900399999999998,
+    "target_bpp": 0.5,
+    "settings": {
+      "learned": 6,
+      "jpeg": 30,
+      "jpeg2000": 48
+    }
+  },
+  {
+    "case": "fgsm",
+    "kind": "adversarial",
+    "image": "kodim23",
+    "corruption": null,
+    "severity": null,
+    "epsilon": 0.01568627450980392,
+    "attack": "FGSM",
+    "measured_learned_degradation_db": 3.484100000000005,
+    "target_bpp": 0.5,
+    "settings": {
+      "learned": 7,
+      "jpeg": 40,
+      "jpeg2000": 48
+    }
+  },
+  {
+    "case": "pgd",
+    "kind": "adversarial",
+    "image": "kodim23",
+    "corruption": null,
+    "severity": null,
+    "epsilon": 0.01568627450980392,
+    "attack": "PGD",
+    "measured_learned_degradation_db": 4.6433000000000035,
+    "target_bpp": 0.5,
+    "settings": {
+      "learned": 7,
+      "jpeg": 40,
+      "jpeg2000": 48
+    }
+  }
+]

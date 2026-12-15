@@ -1,0 +1,18 @@
+{
+    "image": "kodim08",
+    "attack": "PGD",
+    "epsilon": 0.00392156862745098,
+    "epsilon_pixel_units": 1.0,
+    "iterations": 10,
+    "step_size": 0.000980392156862745,
+    "initialization": "uniform_random_within_epsilon_ball",
+    "model": "bmshj2018_hyperprior",
+    "quality": 2,
+    "seed": 742,
+    "device": "mps",
+    "surrogate_reconstruction_mse": 0.002262954832985997,
+    "gradient_max_abs": 4.939914219903585e-07,
+    "gradient_mean_abs": 3.843733864528076e-08,
+    "max_perturbation_normalized": 0.003921598196029663,
+    "max_saved_pixel_difference": 1
+}

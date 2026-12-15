@@ -1,0 +1,391 @@
+\documentclass[11pt]{article}
+
+% ============================================================
+% Milestone 3 -- Final Report
+% DIP Team Project
+% ============================================================
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage[round]{natbib}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true, linkcolor=blue!50!black, citecolor=blue!50!black, urlcolor=blue!50!black}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{array}
+\usepackage{siunitx}
+\sisetup{round-mode=places,round-precision=3}
+
+\title{\LARGE Robustness of Learned Image Compression to Corrupted Inputs \\[4pt]
+\large Final Report}
+\author{
+  Mahmoud Tarek Hamed Sedeek \and
+  Omar Mohamed Amin Emam Amer \and
+  Ahmed Abdelmotelb Ali Abdelmotelb
+}
+\date{Milestone 3 --- 16 December 2026 \\ CSE681 --- Digital Image Processing}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Learned image compression is commonly evaluated on clean images, but real inputs may contain natural corruptions or deliberately crafted perturbations. This project evaluates a pretrained CompressAI \texttt{bmshj2018\_hyperprior} model against JPEG and JPEG2000 using all 24 Kodak images. The corruption study covers Gaussian noise, defocus blur, and elastic transformation at five severity levels. To improve comparability, codec settings are selected independently for each image using clean-input calibration at target rates of 0.50, 0.75, 1.00, and 1.25 bits per pixel (BPP), then held fixed under corruption. At the 0.50-BPP operating point, the learned codec has the largest mean PSNR degradation for every tested corruption and severity; at severity 5, its mean degradation is 17.122 dB for Gaussian noise, 11.080 dB for defocus blur, and 11.799 dB for elastic transformation. FGSM and 10-step PGD attacks at $L_\infty$ budgets from $1/255$ to $4/255$ also reduce learned-codec reconstruction quality, with PGD producing larger mean degradation than FGSM at every budget. A PGD-iteration ablation further shows increasing degradation as the number of updates rises. These findings are specific to the tested model, dataset, codecs, and protocol.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+Image compression is usually assessed through rate--distortion performance on clean inputs. In practical imaging pipelines, however, an image may be affected by sensor noise, optical blur, geometric distortion, or intentional adversarial perturbations before compression. These changes can alter both reconstruction quality and the number of bits produced by a codec. Robustness is therefore relevant not only to the visual quality of the decoded image, but also to the stability of the encoded rate.
+
+This project compares a pretrained learned image compression model with two conventional codecs: JPEG and JPEG2000. The learned model is CompressAI's implementation of the scale-hyperprior architecture \citep{balle2018scale,begaint2020compressai}. The evaluation uses all 24 Kodak images and three common corruption families at five severity levels. Since codecs operate at different native rates, we perform per-image calibration on clean inputs at four target BPP values and keep each selected setting fixed when the corresponding image is corrupted.
+
+We further evaluate fast gradient sign method (FGSM) and projected gradient descent (PGD) attacks against the learned model, and apply the resulting perturbed inputs to all three codecs. At the 0.50-BPP operating point, the learned codec exhibits the largest average PSNR degradation across the corruption conditions and adversarial tests. JPEG2000 is generally the least affected in the corruption study. The bitrate results reveal a separate issue: clean-image rate matching does not ensure stable bitrate after corruption, with especially large rate increases under severe Gaussian noise. The conclusions are limited to the evaluated pretrained model, Kodak dataset, corruption families, attack budgets, and codec implementations.
+
+\section{Related Work}
+\label{sec:related}
+
+\paragraph{Learned image compression.}
+The learned model is based on the scale hyperprior introduced by Ball\'e et al., which uses a learned latent representation and a hyperprior to model spatially varying entropy \citep{balle2018scale}. The implementation and pretrained model interface used in this project are provided by CompressAI \citep{begaint2020compressai}. Unlike work that trains a new compression model, this project evaluates an existing pretrained model and studies its response to input changes.
+
+\paragraph{Robustness to common corruptions.}
+Controlled corruption benchmarks provide a systematic means of measuring performance under image degradations. The broader benchmarking approach in \citet{michaelis2019benchmarking} motivates evaluating multiple corruption types and severity levels rather than relying on a single synthetic perturbation. This project applies Gaussian noise, defocus blur, and elastic transformation at five severity levels to the Kodak images. The study is an image-compression evaluation rather than an object-detection benchmark, so its metrics are bitrate and reconstruction quality rather than detection accuracy.
+
+\paragraph{Adversarial robustness of learned compression.}
+Recent work has specifically examined attacks, defenses, and rate--distortion effects in learned image compression \citep{zhu2024attack,wu2024adversarial}. NIC-RobustBench describes an open-source toolkit for neural image-compression and robustness analysis \citep{bychkov2025nic}. Test-time refinement has also been investigated as a possible approach to improving robustness \citep{liang2026refinement}. These studies motivate evaluating learned codecs under adversarial inputs and considering both distortion and rate.
+
+The experiments in this project include a direct FGSM-versus-PGD comparison and a PGD iteration-count ablation. They are not an exact reproduction of a published paper's full experimental protocol: the project uses its own Kodak subset, model configuration, attack implementation, perturbation budgets, and codec comparison. Accordingly, the results are presented as an independent robustness evaluation informed by this literature, not as a claim of exact replication of a specific published result.
+
+\section{Method}
+\label{sec:method}
+
+\subsection{Codec pipeline}
+The learned codec is the pretrained CompressAI \texttt{bmshj2018\_hyperprior} model. The original fixed-setting baseline uses quality level 3. The conventional baselines are JPEG using Pillow's JPEG encoder and JPEG2000 using Pillow's JPEG2000 support with an irreversible transform and rate-layer configuration. No model weights are trained or fine-tuned.
+
+For every image and condition, each codec independently compresses and decompresses the input. The evaluation records actual BPP and PSNR. PSNR is calculated in the RGB pixel domain with peak value 255:
+\[
+  \operatorname{PSNR}(x,\hat{x}) =
+  10\log_{10}\left(\frac{255^2}
+  {\frac{1}{N}\sum_{i=1}^{N}(x_i-\hat{x}_i)^2}\right).
+\]
+Two reference images are used for PSNR. PSNR versus codec input measures reconstruction fidelity relative to the actual input passed to the codec. PSNR versus clean measures the fidelity of the final reconstruction relative to the original uncorrupted image, and therefore includes both corruption and compression effects.
+
+\subsection{Clean-image rate calibration}
+The calibration sweep considers learned-codec quality levels 1--8; JPEG qualities 5, 10, 15, 20, 30, 40, 50, 60, 70, 80, and 90; and JPEG2000 rate settings 16, 18, 20, 22, 24, 32, 48, and 64. For each image, codec, and target rate, the setting with the closest measured clean-image BPP is selected. The selected setting is then held fixed for that image and target rate under clean and corrupted conditions.
+
+The target rates are 0.50, 0.75, 1.00, and 1.25 BPP. This is approximate rate matching rather than exact fixed-rate encoding: the available codec settings are discrete and the achieved clean rates can differ from the target. Actual BPP is therefore measured again for every condition.
+
+\subsection{Common-corruption generation}
+Three corruption families are evaluated: Gaussian noise, defocus blur, and elastic transformation. Each is generated at severity levels 1--5 using the \texttt{imagecorruptions} implementation. The random seed is reset to 42 before each corruption generation, matching the benchmark pipeline. Corruptions are applied to the RGB clean image, clipped to the valid 8-bit range, and then passed to each codec using the clean-calibrated setting.
+
+\subsection{Adversarial-input generation}
+FGSM and iterative PGD attacks are generated against the learned compression model. The perturbation is constrained by
+\[
+  \|\delta\|_\infty \leq \epsilon,\qquad
+  x_{\mathrm{adv}}=\operatorname{clip}_{[0,1]}(x+\delta),
+\]
+with $\epsilon\in\{1/255,2/255,4/255\}$. The attack objective maximizes reconstruction mean-squared error relative to the original clean image. PGD uses 10 iterations, a step size of $0.25\epsilon$, a random start uniformly sampled within the allowed perturbation region, and projection after each update to both the $L_\infty$ ball and valid pixel range.
+
+Gradient computation uses a differentiable surrogate for the learned codec. The model is in evaluation mode and its parameters are frozen; entropy-model components use training-mode quantization approximations to allow gradients through the latent representation. Final measurements use actual compression and decompression bitstreams. Each adversarial input is evaluated with all three codecs using the corresponding image's selected 0.50-BPP setting.
+
+\begin{figure}[H]
+\centering
+\fbox{\parbox{0.9\linewidth}{\centering
+\textbf{Evaluation pipeline}\\[5pt]
+Clean Kodak RGB image\\
+$\downarrow$\\
+Optional common corruption or FGSM/PGD perturbation\\
+$\downarrow$\\
+JPEG \quad | \quad JPEG2000 \quad | \quad Learned hyperprior\\
+$\downarrow$\\
+Encoded bitstream and reconstructed image\\
+$\downarrow$\\
+BPP, PSNR, degradation, and rate-change analysis}}
+\caption{Evaluation pipeline. Codec settings are selected using clean-image calibration and held fixed when the input is corrupted or adversarially perturbed.}
+\label{fig:arch}
+\end{figure}
+
+\section{Experimental Setup}
+\label{sec:setup}
+
+\subsection{Dataset}
+The experiments use all 24 images in the Kodak image set, identified as \texttt{kodim01} through \texttt{kodim24}. The images are evaluated as RGB inputs. No train, validation, or test split is used because this is an evaluation of pretrained codecs rather than a model-training study. The corruption-generation seed is 42. For the learned model, images are converted to floating-point tensors in $[0,1]$ and padded by replication to dimensions compatible with the model's downsampling structure; the decoded result is cropped back to the original image dimensions.
+
+The dataset source and redistribution terms should be cited according to the exact copy distributed with the project. The project records available for this report identify the Kodak subset but do not establish a verified license statement; no license claim is made here. The final submission should include the dataset source and applicable terms from the dataset provider.
+
+\subsection{Baselines}
+Three codecs are compared:
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Learned:} pretrained CompressAI \texttt{bmshj2018\_hyperprior}; quality 3 for the original fixed-setting baseline and per-image selected quality levels for rate-matched experiments.
+  \item \textbf{JPEG:} Pillow JPEG encoding; quality 50 for the original fixed-setting baseline and per-image selected quality values for rate-matched experiments.
+  \item \textbf{JPEG2000:} Pillow JPEG2000 encoding with irreversible transform and rate-layer setting 24 for the original fixed-setting baseline; per-image selected rate settings for rate-matched experiments.
+\end{itemize}
+
+The clean-image fixed-setting baseline is not rate matched. Its reported average values are:
+\begin{table}[H]
+\centering
+\caption{Clean-image results for the original fixed-setting baseline over the 24 Kodak images. These settings are not rate matched.}
+\label{tab:clean-baseline}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Codec & Mean BPP & Mean PSNR (dB)\\
+\midrule
+Learned hyperprior (quality 3) & 0.3199 & 30.9644\\
+JPEG (quality 50) & 0.9055 & 32.1738\\
+JPEG2000 (rate setting 24) & 0.9989 & 31.6713\\
+\bottomrule
+\end{tabular}
+\end{table}
+Because the achieved bitrates differ substantially, these clean baseline values are descriptive and should not be interpreted as a controlled equal-rate comparison. The rate-matched analysis is the primary basis for cross-codec robustness comparisons.
+
+\subsection{Metrics \& Protocol}
+The principal metrics are:
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Bits per pixel (BPP):} encoded size in bits divided by the number of input pixels. For the learned codec, the size is computed from the compressed payload strings. For JPEG and JPEG2000, it is computed from the encoded in-memory file size.
+  \item \textbf{PSNR versus codec input:} reconstruction quality relative to the corrupted or adversarial input actually compressed.
+  \item \textbf{PSNR versus clean:} reconstruction quality relative to the original clean image.
+  \item \textbf{PSNR degradation:} clean-condition PSNR minus condition PSNR for the same image, codec, and selected setting.
+  \item \textbf{BPP change:} percentage difference between condition BPP and clean-condition BPP for the same image, codec, and selected setting.
+\end{itemize}
+
+The rate-matched corruption benchmark contains 4,608 records: 24 images, 16 conditions per image (clean plus 15 corruption/severity combinations), three codecs, and four target rates. The adversarial benchmark evaluates three perturbation budgets, three codecs, and clean/adversarial conditions for each of 24 images. Each of the FGSM and PGD result files contains 432 records. The consolidated 0.50-BPP robustness table contains 1,512 condition records: 1,080 corruption records, 216 FGSM records, and 216 PGD records.
+
+For the paired FGSM--PGD analysis, image-level degradation differences are evaluated using two-sided Wilcoxon signed-rank tests. Holm correction is applied across the tests, and bootstrap confidence intervals are used for mean paired differences. The reported bootstrap intervals are percentile intervals; the Wilcoxon tests are the inferential tests used for the paired comparisons.
+
+\section{Results}
+\label{sec:results}
+
+\subsection{Common-corruption robustness}
+Table~\ref{tab:corruptions} reports mean PSNR degradation at the 0.50-BPP target, averaged over the 24 Kodak images. A larger value indicates a greater loss relative to the codec's clean-input reconstruction at the same selected setting.
+
+\begin{table}[H]
+\centering
+\caption{Mean PSNR degradation (dB) at target 0.50 BPP, averaged over 24 images.}
+\label{tab:corruptions}
+\small
+\begin{tabular}{@{}llrrr@{}}
+\toprule
+Corruption & Severity & Learned & JPEG & JPEG2000\\
+\midrule
+Gaussian noise & 1 & 5.689 & 3.197 & 2.451\\
+ & 2 & 8.712 & 5.792 & 4.811\\
+ & 3 & 11.919 & 9.141 & 6.813\\
+ & 4 & 14.677 & 12.389 & 10.329\\
+ & 5 & 17.122 & 15.370 & 11.918\\
+\midrule
+Defocus blur & 1 & 7.799 & 4.130 & 3.418\\
+ & 2 & 8.668 & 4.950 & 4.277\\
+ & 3 & 9.826 & 6.081 & 5.490\\
+ & 4 & 10.523 & 6.752 & 6.223\\
+ & 5 & 11.080 & 7.279 & 6.796\\
+\midrule
+Elastic transformation & 1 & 8.520 & 5.117 & 4.458\\
+ & 2 & 9.616 & 6.092 & 5.362\\
+ & 3 & 10.639 & 7.031 & 6.274\\
+ & 4 & 11.205 & 7.556 & 6.794\\
+ & 5 & 11.799 & 8.113 & 7.362\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The learned codec has the largest mean PSNR degradation for every listed corruption and severity. JPEG2000 has the smallest mean degradation in every row of this table. Degradation generally increases with severity, particularly for Gaussian noise. The results show that the learned model's clean-image rate calibration does not make it equally robust to all input changes.
+
+\subsection{Adversarial robustness}
+Tables~\ref{tab:fgsm} and~\ref{tab:pgd} report mean PSNR degradation under FGSM and PGD at the 0.50-BPP operating point. The degradation is measured relative to each codec's clean-input reconstruction for the same image and selected setting.
+
+\begin{table}[H]
+\centering
+\caption{Mean PSNR degradation (dB) under FGSM, averaged over 24 images.}
+\label{tab:fgsm}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+$\epsilon$ & Learned & JPEG & JPEG2000\\
+\midrule
+$1/255$ & 0.402 & 0.036 & 0.014\\
+$2/255$ & 0.842 & 0.128 & 0.078\\
+$4/255$ & 1.789 & 0.475 & 0.360\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Mean PSNR degradation (dB) under 10-step PGD, averaged over 24 images.}
+\label{tab:pgd}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+$\epsilon$ & Learned & JPEG & JPEG2000\\
+\midrule
+$1/255$ & 0.516 & 0.030 & 0.001\\
+$2/255$ & 1.116 & 0.123 & 0.066\\
+$4/255$ & 2.415 & 0.551 & 0.416\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+For the learned codec, PGD produces greater mean degradation than FGSM at all three budgets. The paired image-level analysis reports that PGD degradation exceeds FGSM degradation for all 24 images at each tested budget for the learned codec. The mean additional degradation from PGD relative to FGSM is 0.114, 0.273, and 0.626 dB at $1/255$, $2/255$, and $4/255$, respectively. After Holm correction, the learned-codec PGD--FGSM differences are statistically significant at all three budgets (reported adjusted $p$-values are at or below $10^{-6}$). The direction and significance of the differences for JPEG and JPEG2000 vary by budget; therefore, the result should not be generalized to all codecs.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.48\linewidth]{results/figures/corruption_robustness_psnr.png}
+\includegraphics[width=0.48\linewidth]{results/figures/adversarial_robustness_psnr.png}
+\caption{Mean PSNR degradation under common corruptions (left) and adversarial inputs (right) at the 0.50-BPP operating point. Corruption error bars represent standard deviation across the 24 images, not confidence intervals.}
+\label{fig:robustness-psnr}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.48\linewidth]{results/figures/corruption_robustness_bpp.png}
+\includegraphics[width=0.48\linewidth]{results/figures/adversarial_robustness_bpp.png}
+\caption{Relative BPP changes under common corruptions (left) and adversarial inputs (right), measured against the clean-input rate for the same image, codec, and selected setting.}
+\label{fig:robustness-bpp}
+\end{figure}
+
+\subsection{Qualitative comparison and failure cases}
+The failure gallery selects the worst learned-codec image within each corruption family at severity 5, based on measured PSNR degradation, and the worst learned-codec image under FGSM and PGD at $\epsilon=4/255$, based on the corresponding image-level degradation. Each panel shows the clean original, the corrupted or adversarial input, and reconstructions from the learned codec, JPEG, and JPEG2000. The metrics shown in the panels are measured using actual compression and decompression.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\linewidth]{results/failure_gallery/panels/gaussian_noise_comparison.png}
+\caption{Gaussian-noise failure case for \texttt{kodim23} at severity 5. The image was selected as the largest learned-codec PSNR degradation among the 24 images at this corruption and severity.}
+\label{fig:failure-gaussian}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\linewidth]{results/failure_gallery/panels/defocus_blur_comparison.png}
+\caption{Defocus-blur failure case for \texttt{kodim09} at severity 5, selected by maximum learned-codec PSNR degradation among the 24 images.}
+\label{fig:failure-defocus}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\linewidth]{results/failure_gallery/panels/elastic_transform_comparison.png}
+\caption{Elastic-transformation failure case for \texttt{kodim09} at severity 5, selected by maximum learned-codec PSNR degradation among the 24 images.}
+\label{fig:failure-elastic}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\linewidth]{results/failure_gallery/panels/fgsm_comparison.png}
+\caption{FGSM adversarial example for \texttt{kodim23} at $\epsilon=4/255$. This is the image with the largest learned-codec PSNR degradation in the corresponding 0.50-BPP FGSM results.}
+\label{fig:failure-fgsm}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\linewidth]{results/failure_gallery/panels/pgd_comparison.png}
+\caption{PGD adversarial example for \texttt{kodim23} at $\epsilon=4/255$. This is the image with the largest learned-codec PSNR degradation in the corresponding 0.50-BPP PGD results.}
+\label{fig:failure-pgd}
+\end{figure}
+
+The Gaussian-noise example illustrates that corruption can change the encoded rate dramatically. For \texttt{kodim23}, the learned codec's BPP increases from 0.5773 on the clean image to 4.3355 on the corrupted input (+650.99\%). JPEG increases from 0.4928 to 2.8568 BPP (+479.68\%), while JPEG2000 remains approximately constant (0.4995 to 0.4982 BPP, $-0.25\%$). This is a single selected failure case, not an average rate-change estimate. It demonstrates why actual BPP must be reported for each condition.
+
+\subsection{Ablation Studies}
+\label{sec:ablation}
+A PGD iteration-count ablation was performed at $\epsilon=4/255$ to examine the effect of the number of optimization updates. The tested iteration counts are 1, 5, and 10. The image set (24 Kodak images), attack objective, random-start policy, step-size factor ($0.25\epsilon$), projection constraints, learned model, and codec evaluation protocol were held constant. The step size was not reduced as the iteration count increased; thus, this is a fixed-step-size iteration ablation, not a comparison at a constant total optimization budget.
+
+\begin{table}[H]
+\centering
+\caption{PGD iteration ablation at $\epsilon=4/255$, mean across 24 images. PSNR degradation and BPP change are reported for each evaluated codec.}
+\label{tab:ablation}
+\small
+\begin{tabular}{@{}crrrr@{}}
+\toprule
+Iterations & Codec & Mean PSNR degradation (dB) & Mean BPP change (\%) & $n$\\
+\midrule
+1 & Learned & 0.381 & -2.266 & 24\\
+1 & JPEG & 0.070 & -0.954 & 24\\
+1 & JPEG2000 & 0.064 & -0.034 & 24\\
+\midrule
+5 & Learned & 1.748 & -12.969 & 24\\
+5 & JPEG & 0.352 & -4.476 & 24\\
+5 & JPEG2000 & 0.251 & +0.044 & 24\\
+\midrule
+10 & Learned & 2.418 & -16.914 & 24\\
+10 & JPEG & 0.550 & -6.188 & 24\\
+10 & JPEG2000 & 0.414 & -0.010 & 24\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+For the learned codec, mean degradation increases from 0.381 dB with one iteration to 1.748 dB with five iterations and 2.418 dB with ten iterations. The ten-iteration result is approximately 6.35 times the one-iteration degradation. JPEG and JPEG2000 also show increasing degradation across the tested perturbation sets, but their changes are smaller. The corresponding plot is shown in Figure~\ref{fig:ablation}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\linewidth]{results/figures/pgd_iteration_ablation.png}
+\caption{PGD iteration-count ablation at $\epsilon=4/255$. Increasing the number of fixed-size updates increases mean PSNR degradation, most strongly for the learned codec.}
+\label{fig:ablation}
+\end{figure}
+
+\section{Discussion \& Limitations}
+\label{sec:discussion}
+The experiments provide a controlled comparison of one pretrained learned image-compression model with JPEG and JPEG2000 on 24 Kodak images. Per-image clean-input calibration makes the cross-codec comparison more informative than using arbitrary fixed settings, because it selects codec parameters near common target rates before the inputs are perturbed. However, the method is approximate and does not enforce an identical rate for every codec.
+
+A central observation is that bitrate stability depends on the input condition. Under severe Gaussian noise, the selected learned and JPEG settings can produce much larger bitstreams than they produce for the clean image. In other conditions, such as defocus blur, the measured BPP can decrease. Thus, a codec may experience both reconstruction degradation and a change in coding efficiency. Reporting PSNR alone would miss this behavior.
+
+The learned codec has the largest mean PSNR degradation across the evaluated common corruptions and adversarial settings. This is an empirical result for the tested model and protocol, not a universal conclusion about learned compression. Only one learned architecture and one pretrained configuration are evaluated. The dataset contains 24 images, and the corruption suite contains three corruption families. The adversarial study uses three $L_\infty$ budgets and a limited set of attack configurations. No robust model training, adversarial defense, or test-time refinement is evaluated.
+
+There are also measurement limitations. Learned-codec BPP is computed from compressed payload strings, while JPEG and JPEG2000 BPP are computed from encoded in-memory file sizes; container and header overhead may therefore be counted differently. Clean-input calibration does not maintain the target BPP under corruption or attack. PSNR versus codec input and PSNR versus clean measure different effects and must not be conflated. The PGD ablation holds the step-size factor fixed, so larger iteration counts also increase the total optimization path length. Finally, this project does not claim exact reproduction of a specific paper's full experimental finding; its adversarial experiments are an independent comparison motivated by recent robustness literature.
+
+The project did not record a consistent wall-clock runtime for every benchmark and attack configuration, so runtime comparisons are omitted rather than estimated. The experiments were run in a Python 3.12.16 virtual environment on an Apple Silicon MacBook Pro M5 Pro using PyTorch 2.15.0 and CompressAI 1.2.8; the reported learned-model attack and compression runs used the MPS device. These implementation details should be accompanied by the final dependency lock and repository commit in the reproducibility package.
+
+\section{Conclusion}
+\label{sec:conclusion}
+We implemented a rate-calibrated robustness evaluation comparing a pretrained learned image codec with JPEG and JPEG2000 on corrupted and adversarial Kodak images. The learned codec showed the largest mean PSNR degradation across the evaluated corruption families and adversarial attacks, while its bitrate could change substantially under corruption despite clean-input calibration. The PGD iteration ablation showed increasing degradation with more optimization updates. Future work should broaden the model and dataset coverage, investigate defenses or robust training, and evaluate rate control under perturbed inputs.
+
+\section*{Individual Contributions}
+\label{sec:contributions}
+\noindent\textbf{Mahmoud Tarek Hamed Sedeek:} Dataset and corruption-pipeline setup, pretrained CompressAI integration, and coordination of the JPEG/JPEG2000 baseline runs, as recorded in the M2 work breakdown.
+
+\medskip
+\noindent\textbf{Ahmed Abdelmotelb Ali Abdelmotelb:} Literature review, corruption-methodology review, and interpretation of codec behavior; the M2 work breakdown also assigned the selected literature-finding reproduction and learned-codec adversarial evaluation to this role.
+
+\medskip
+\noindent\textbf{Omar Mohamed Amin Emam Amer:} Rate-spike and quality-metric analysis, preliminary rate/quality curves, rate-matching calibration and comparison, and integration of the full codec comparison, failure analysis/gallery, and final demonstration, consistent with the M2 work breakdown.
+
+\medskip
+\noindent\textit{Contribution statements are based on the M2 work breakdown and should be checked against the separately submitted peer-evaluation form before submission.}
+
+\bibliographystyle{unsrtnat}
+\bibliography{references}
+
+\appendix
+\section{Additional Results}
+\label{sec:appendix}
+
+\subsection{Experiment counts}
+The rate-matched corruption benchmark contains 4,608 records (24 images $\times$ 16 conditions $\times$ 3 codecs $\times$ 4 target rates). The FGSM and PGD result files each contain 432 records (24 images $\times$ 3 perturbation budgets $\times$ 3 codecs $\times$ 2 conditions). The consolidated 0.50-BPP robustness dataset contains 1,512 condition records: 1,080 corruption records, 216 FGSM records, and 216 PGD records. The PGD iteration ablation contains 144 records per iteration setting and 432 records in total.
+
+\subsection{Adversarial bitrate changes}
+\begin{table}[H]
+\centering
+\caption{Mean BPP change (\%) under FGSM and PGD, averaged over 24 images.}
+\label{tab:adv-bpp}
+\small
+\begin{tabular}{@{}llrrr@{}}
+\toprule
+Attack & $\epsilon$ & Learned & JPEG & JPEG2000\\
+\midrule
+FGSM & $1/255$ & -4.552 & -1.509 & -0.019\\
+FGSM & $2/255$ & -7.467 & -2.437 & +0.032\\
+FGSM & $4/255$ & -8.805 & -2.586 & +0.021\\
+\midrule
+PGD & $1/255$ & -6.373 & -2.243 & +0.074\\
+PGD & $2/255$ & -11.425 & -4.091 & +0.004\\
+PGD & $4/255$ & -16.888 & -6.184 & +0.005\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{PGD--FGSM paired comparison}
+For the learned codec, PGD produces greater degradation than FGSM for all 24 images at each of the three perturbation budgets. The mean additional degradation is 0.114 dB at $1/255$, 0.273 dB at $2/255$, and 0.626 dB at $4/255$. The learned-codec differences remain statistically significant after Holm correction. For JPEG, only the $1/255$ comparison remains significant after correction. For JPEG2000, the $1/255$ and $2/255$ comparisons remain significant; the $4/255$ comparison does not.
+
+\subsection{Reproducibility notes}
+The principal software environment recorded for the experiments is Python 3.12.16, PyTorch 2.15.0, and CompressAI 1.2.8 in a project virtual environment. The system Python installation was not modified. The model was evaluated in inference mode for actual codec compression and decompression. The project used seed 42 for the corruption-generation procedure and attack generation. A complete runtime table was not collected. The exact dataset license, final repository commit hash, and peer-evaluation-aligned contribution statements should be added to the submission package after verification.
+
+\end{document}
