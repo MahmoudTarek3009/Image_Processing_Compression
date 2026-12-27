@@ -1,0 +1,149 @@
+\documentclass[11pt]{article}
+% ============================================================
+% Milestone 2 -- Progress Report
+% DIP Team Project
+% ============================================================
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage[round]{natbib}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true, linkcolor=blue!50!black, citecolor=blue!50!black, urlcolor=blue!50!black}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{placeins}
+
+\title{\LARGE Progress Report \\[4pt]
+\large Robustness of Learned Image Compression to Corrupted Inputs}
+\author{
+  Mahmoud Tarek Hamed Sedeek \and
+  Omar Mohamed Amin Emam Amer \and
+  Ahmed Abdelmotelb Ali Abdelmotelb
+}
+\date{Milestone 2 --- December 1, 2026 \\ CSE681 --- Digital Image Processing}
+
+\begin{document}
+\raggedbottom
+\setlength{\floatsep}{10pt plus 2pt minus 2pt}
+\setlength{\textfloatsep}{10pt plus 2pt minus 2pt}
+\setlength{\intextsep}{10pt plus 2pt minus 2pt}
+\maketitle
+
+\begin{abstract}
+This project evaluates the robustness of a pretrained learned image compression model against corrupted inputs and compares its behavior with JPEG and JPEG2000. The baseline evaluation pipeline is implemented and validated on all 24 Kodak images using Gaussian noise, defocus blur, and elastic transformations at five severity levels. A rate-matching extension was also implemented to select codec settings on clean images at four target bitrates and then keep those settings fixed during corruption testing. The completed rate-matched benchmark contains 4,608 evaluations; one important preliminary observation is that the learned codec has a larger rate-matching error than JPEG2000 and JPEG because its available quality settings are discrete.
+\end{abstract}
+
+\section{Recap}
+\label{sec:recap}
+The project studies how input corruption affects learned image compression compared with conventional codecs. The learned codec is based on the scale-hyperprior approach introduced by Ball{\'e} et al.~\citep{balle2018variational} and is implemented using CompressAI~\citep{begaint2020compressai}. The baseline compares this pretrained \texttt{bmshj2018\_hyperprior} model with JPEG and JPEG2000. The evaluation dataset is the Kodak image set containing 24 images. Each image is evaluated in a clean condition and under Gaussian noise, defocus blur, and elastic transformation, with severity levels 1--5 and a fixed random seed of 42. The corruption suite follows the common-corruption benchmark methodology discussed by Michaelis et al.~\citep{michaelis2019benchmarking}. The main measurements are bits per pixel (BPP), PSNR relative to the codec input, and PSNR relative to the original clean image. Prior work has studied adversarial bitrate and rate-distortion effects in learned image compression~\citep{zhu2024attack,wu2024adversarial}. More recent work includes the NIC-RobustBench toolkit~\citep{bychkov2025nic} and test-time refinement for robust learned compression~\citep{liang2026fast}. The project follows the M1 evaluation scope; adversarial attacks were identified as a stretch goal rather than a required part of the initial minimum-viable evaluation.
+
+\section{Implementation Status}
+\label{sec:status}
+The implementation is an evaluation and benchmarking pipeline rather than a model-training pipeline. The learned codec uses the pretrained \texttt{bmshj2018\_hyperprior} model at quality 3 for the original baseline. JPEG uses Pillow encoding at quality 50. JPEG2000 uses Pillow's JPEG2000 support with an irreversible transform and a configured quality-layer rate. Corrupted images are generated using fixed corruption types, severities, and seed. The scripts record codec settings, BPP, and PSNR measurements in CSV files; separate analysis scripts aggregate the results and generate figures. No model weights are trained or fine-tuned in the current milestone.
+
+\subsection{Baseline Reproduction}
+The baseline benchmark completed successfully for all 24 Kodak images, 16 conditions per image (one clean condition and 15 corrupted conditions), and three codecs, giving 1,152 evaluations. Dataset validation confirmed the expected record count, image coverage, condition coverage, codec coverage, and absence of duplicate records or invalid metric values.
+
+Table~\ref{tab:baseline} reports the average clean-image operating points from the original, non-rate-matched baseline. These settings are the configured baseline settings and should not be interpreted as an equal-bitrate comparison.
+
+\begin{table}[h]
+\centering
+\caption{Original baseline clean-image averages. The codec settings are not rate-matched.}
+\label{tab:baseline}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+\textbf{Codec} & \textbf{Mean BPP} & \textbf{Mean PSNR (dB)} \\
+\midrule
+Learned (Hyperprior, quality 3) & 0.3199 & 30.9644 \\
+JPEG (quality 50) & 0.9055 & 32.1738 \\
+JPEG2000 (configured rate) & 0.9989 & 31.6713 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Your Method}
+The main extension is an approximate rate-matching procedure. First, a clean-image calibration sweep evaluates multiple settings for each codec: learned quality levels 1--8; JPEG qualities 5, 10, 15, 20, 30, 40, 50, 60, 70, 80, and 90; and JPEG2000 rate settings 16, 18, 20, 22, 24, 32, 48, and 64. For each image, target bitrate, and codec, the selector chooses the calibrated setting with the closest BPP to one of four target rates: 0.50, 0.75, 1.00, and 1.25 BPP. The selection is made using clean images only. The selected setting for each image and target rate is then held fixed across the clean and corrupted conditions.
+
+The calibration and selection stages completed, and the rate-matched benchmark ran end-to-end. It contains 4,608 evaluations: 24 images, 16 conditions, three codecs, and four target rates. The selected settings are approximate rather than exact rate matches, particularly for the learned codec, because only a finite set of pretrained quality levels is available. The analysis script validates the benchmark and produces per-condition summaries, per-image results, and figures. The extension does not train a new compression model; it improves the fairness of the codec comparison by comparing operating points selected near common clean-image target rates.
+
+\section{Preliminary Results}
+\label{sec:results}
+
+Figures~\ref{fig:prelim-photo}--\ref{fig:example-elastic} show representative qualitative comparisons of the learned codec, JPEG, and JPEG2000 under Gaussian noise, defocus blur, and elastic transformation. These examples illustrate selected outputs from the original baseline and complement, but do not replace, the quantitative evaluation.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.88\linewidth]{../results/visual_examples/kodim07_gaussian_noise_comparison.png}
+\caption{Qualitative codec comparison for Kodak image 07 under Gaussian noise.}
+\label{fig:prelim-photo}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.88\linewidth]{../results/visual_examples/kodim16_defocus_blur_comparison.png}
+\caption{Qualitative codec comparison for Kodak image 16 under defocus blur.}
+\label{fig:example-blur}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.88\linewidth]{../results/visual_examples/kodim20_elastic_transform_comparison.png}
+\caption{Qualitative codec comparison for Kodak image 20 under elastic transformation.}
+\label{fig:example-elastic}
+\end{figure}
+
+\FloatBarrier
+\section{Challenges \& Deviations from the M1 Plan}
+\label{sec:challenges}
+The first challenge was that the original codec settings did not provide a fair equal-bitrate comparison: the clean-image average rates differed considerably. The rate-matching calibration and selection extension was therefore added. A second limitation is that the learned codec exposes a discrete set of pretrained quality levels, so exact target-rate matching is not always possible. This is reported explicitly through actual BPP and matching-error statistics.
+
+
+
+There are also measurement limitations. Learned-codec BPP is calculated from the compressed payload strings, whereas JPEG and JPEG2000 BPP are calculated from their encoded files; this may mean that container/header overhead is not counted identically across codecs. In addition, PSNR against the corrupted codec input measures coding distortion relative to that input, while PSNR against the clean image combines corruption and compression effects. These metrics are therefore reported separately. Finally, JPEG2000's relatively stable rate under corruption reflects its configured rate behavior and should not be interpreted by itself as evidence of corruption immunity.
+
+The M2 implementation focuses on the three corruption families and rate-matched evaluation. The adversarial sweep remains future work for M3, consistent with its stretch-goal status in the M1 scope. The M1 literature review identified adversarial robustness studies and newer robustness tools and defenses~\citep{zhu2024attack,wu2024adversarial,bychkov2025nic,liang2026fast}. A separate literature-finding reproduction has not yet been completed and should not be claimed as completed in this report.
+
+\section{Updated Work Breakdown \& MVP Status}
+\label{sec:workbreakdown}
+The M1 minimum-viable evaluation pipeline has been completed collaboratively by all three team members: the three codecs run on the Kodak dataset, the specified corruption conditions are evaluated, quantitative results are validated, and qualitative examples are generated. The rate-matching extension is also complete as a preliminary comparison tool. This does not mean that all M3 objectives are complete; adversarial evaluation, a documented reproduction of a selected literature finding, and the final consolidated comparison remain outstanding.
+
+\begin{table}[!htbp]
+\centering
+\caption{Milestone task allocation. Responsibilities are organized by each member's primary focus, with implementation and review carried out collaboratively.}
+\label{tab:tasks}
+\scriptsize
+\begin{tabular}{@{}p{0.13\linewidth}p{0.27\linewidth}p{0.27\linewidth}p{0.27\linewidth}@{}}
+\toprule
+\textbf{Milestone} & \textbf{Mahmoud Tarek Hamed Sedeek} & \textbf{Ahmed Abdelmotelb Ali Abdelmotelb} & \textbf{Omar Mohamed Amin Emam Amer} \\
+\midrule
+M2 (Wk 6) -- completed &
+Dataset and corruption-pipeline setup; pretrained CompressAI integration; coordination of the JPEG/JPEG2000 baseline runs. &
+Literature review of learned-compression robustness; review of corruption methodology and interpretation of codec behavior. &
+Definition and analysis of rate-spike and quality metrics; preliminary rate/quality curves; rate-matching calibration and comparative analysis. \\
+M3 (Wk 9) -- planned &
+Finalize the classical-codec corruption results and verify the baseline comparison table. &
+Reproduce a selected literature finding and lead the learned-codec adversarial evaluation. &
+Integrate the full codec comparison, analyze failure modes, and prepare the qualitative gallery and final demonstration. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Next Steps}
+\label{sec:next}
+The remaining work for Weeks 7--9 is:
+\begin{enumerate}[leftmargin=*]
+    \item Select one robustness finding from the relevant literature, define the corresponding experimental protocol, and reproduce the finding on a clearly stated subset or setting.
+    \item Implement and validate adversarial-input experiments for the learned codec, including attack configuration, perturbation constraints, fixed seeds, and suitable quality/rate measurements.
+    \item Complete the full comparison across the classical codecs and learned codec using the rate-matched results, while reporting actual BPP and rate-matching error alongside every target-rate comparison.
+    \item Expand the failure-mode gallery with representative examples selected from the quantitative results, and explain cases where the codecs behave differently.
+    \item Re-run the validation scripts, verify all figure and data paths, document the software environment and execution commands, and prepare the final report and demonstration.
+\end{enumerate}
+
+\bibliographystyle{unsrtnat}
+\bibliography{references}
+
+\end{document}
