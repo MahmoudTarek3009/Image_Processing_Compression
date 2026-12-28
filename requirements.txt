@@ -1,17 +1,14 @@
-torch>=2.1
-torchvision>=0.16
-compressai>=1.2.6
+# Python 3.12. torch and compressai match the final-results environment; the rest come from a Windows test environment.
+torch==2.15.0
+torchvision==0.29.2
+compressai==1.2.8
 
-imagecorruptions>=1.1.2
-setuptools<81  
-numpy>=1.24
-scipy>=1.10
-scikit-image>=0.21
-opencv-python>=4.8
-Pillow>=10.0
-
-pytorch-msssim>=1.0
-pandas>=2.0
-matplotlib>=3.7
-tqdm>=4.66
-jupyter>=1.0
+imagecorruptions==1.1.2
+setuptools<81  # imagecorruptions imports pkg_resources
+scikit-image==0.26.0
+opencv-python==4.11.0.86
+numpy==1.26.4
+scipy==1.17.1
+pandas==3.0.6
+matplotlib==3.11.2
+Pillow==13.0.0
